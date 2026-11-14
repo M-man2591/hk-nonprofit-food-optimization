@@ -1,0 +1,9 @@
+pandas>=2.0,<3
+numpy>=1.24,<3
+matplotlib>=3.7,<4
+pulp>=2.7,<3
+highspy>=1.5,<2
+pyproj>=3.6,<4
+# Optional commercial solvers (auto-detected by SolverAdapter):
+# coptpy  — course primary (not required if unavailable)
+# gurobipy — academic license preferred when installed

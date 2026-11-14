@@ -1,0 +1,25 @@
+# Files larger than 5 MB are rejected by the pre-commit size check.
+# That check is what blocks an oversized raw census GeoJSON. Git has no
+# size predicate, so this file lists the named artifacts and generated junk.
+
+# Course and internal review documents
+*.docx
+*.pptx
+*.pdf
+
+# Teammate handover artifacts
+outputs/handover_notes.md
+group_handover/
+*.zip
+
+# Secrets, licenses, and environment artifacts
+*.lic
+.env*
+.cursor/
+.vscode/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+venv/
+.conda/

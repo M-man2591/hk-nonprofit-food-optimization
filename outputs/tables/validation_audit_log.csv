@@ -1,0 +1,521 @@
+check_name,model,status,detail
+data_audit,data_prep,PASS,"PASS cardinality: zones=452, sites=115, distances=51980"
+data_audit,data_prep,PASS,PASS census completeness: no suppression flags / missing fields
+data_audit,data_prep,PASS,PASS district_clean: 18 harmonized districts
+data_audit,data_prep,INFO,INFO blank matched_address count: 1
+data_audit,data_prep,INFO,INFO restricted-room (only.*room) site_ids: ['S003'] (n=1; not asserting ==1 or S003)
+data_audit,data_prep,INFO,INFO compatible pairs a_ij=1: 35498 / 51980
+input_classification,census_counts,INFO,"observed: Zone census counts (population, elderly, lone-parent, income bands)."
+input_classification,hk1980_coords,INFO,observed: Zone and site coordinates in HK1980 grid metres.
+input_classification,euclidean_distance_km,INFO,derived: Pairwise Euclidean distance in kilometres.
+input_classification,need_weights,INFO,"derived: Need_A through Need_Pop. Normalized census proxies, not food-insecurity counts."
+input_classification,water_barrier_a_ij,INFO,derived: Macro-region compatibility. Hong Kong Island and Islands assign only inside their own region. Kowloon and New Territories mainland may cross-assign.
+input_classification,p,INFO,assumed: Number of halls opened.
+input_classification,tau,INFO,assumed: Policy load-concentration multiplier. The cap on need share per open site is tau/p.
+input_classification,D_max,INFO,"assumed: Policy cap on avoidable assigned distance, in kilometres. A zone whose nearest compatible hall is already farther than the cap is pinned to that hall."
+input_classification,district_quota,INFO,assumed: Optional M3-Quota rule: at least one open site in each district. Used only when p >= 18.
+input_classification,disruption_closures,INFO,assumed: Policy unavailability scenarios. Not observed NGO or weather failure rates.
+solve_status,M0|p=25|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=25|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=25|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=25|Need_A,PASS,exactly p=25 open
+water_barrier_fallback,M0,INFO,M0 may leave an isolated macro-region unopened and then cross the water barrier. water_barrier_violations=90
+solve_status,M1-Raw|p=25|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Raw|p=25|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Raw|p=25|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Raw|p=25|Need_A,PASS,exactly p=25 open
+solve_status,M1-Geo|p=25|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=25|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=25|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=25|Need_A,PASS,exactly p=25 open
+check_water_barrier,M1-Geo|p=25|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=25|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=25|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=25|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=25|Need_A,PASS,exactly p=25 open
+check_water_barrier,M2|p=25|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=25|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=25|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=25|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=25|Need_A|tau=1.6,PASS,exactly p=25 open
+check_load_cap,M2-Load|p=25|Need_A|tau=1.6,PASS,max_load=0.063174 <= tau/p=0.064000
+check_water_barrier,M2-Load|p=25|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,M3|p=25|Need_A,INFO,"L_min=5.795495 (M2-Load tau=1.6 effective L), L_max=13.136891 (M1-Geo effective worst-case), D_max=9.500000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,effective cap holds for D_max=9.5; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=9.5000|tau=1.6,PASS,zero water-barrier violations
+closed_form_p1,M1-Raw,PASS,"site=S034, obj=9.3023513784"
+closed_form_p_all,M1-Geo,PASS,obj=0.7734243974 matches sum w_i min_{a_ij=1} d_ij
+fig1_crs,visualize,INFO,"wgs84: first vertex (114.159915, 22.281994) is degree-scale lon/lat; pyproj Transformer EPSG:4326 -> EPSG:2326 with always_xy=True. features=452, geometry_types=Point. sample HK1980=(834520.247, 815901.930). Point geometries are a CRS check, not a coastline. CRS check vs CSV HK1980: n=452, median |ΔE|=0.4 mm, median |ΔN|=0.2 mm, max |ΔE|=0.5 mm, max |ΔN|=0.2 mm. No polygon overlay; zone markers are CSV HK1980 coordinates."
+water_barrier_fallback,M0|p=10|Need_A,INFO,water_barrier_violations=90
+solve_status,M0|p=10|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=10|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=10|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=10|Need_A,PASS,exactly p=10 open
+solve_status,M1-Geo|p=10|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=10|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=10|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=10|Need_A,PASS,exactly p=10 open
+check_water_barrier,M1-Geo|p=10|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=10|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=10|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=10|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=10|Need_A,PASS,exactly p=10 open
+check_water_barrier,M2|p=10|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=10|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=10|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=10|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=10|Need_A|tau=1.6,PASS,exactly p=10 open
+check_load_cap,M2-Load|p=10|Need_A|tau=1.6,PASS,max_load=0.159971 <= tau/p=0.160000
+check_water_barrier,M2-Load|p=10|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,exp2|p=10,INFO,"L_min=10.132322 (M2-Load tau=1.6 effective L), L_max=35.477949 (M1-Geo effective worst-case), D_max=22.800000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,exactly p=10 open
+check_distance_cap,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,effective cap holds for D_max=22.8; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,max_load=0.159995 <= tau/p=0.160000
+check_water_barrier,M3|p=10|Need_A|D=22.8000|tau=1.6,PASS,zero water-barrier violations
+water_barrier_fallback,M0|p=15|Need_A,INFO,water_barrier_violations=90
+solve_status,M0|p=15|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=15|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=15|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=15|Need_A,PASS,exactly p=15 open
+solve_status,M1-Geo|p=15|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=15|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=15|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=15|Need_A,PASS,exactly p=15 open
+check_water_barrier,M1-Geo|p=15|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=15|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=15|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=15|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=15|Need_A,PASS,exactly p=15 open
+check_water_barrier,M2|p=15|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=15|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=15|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=15|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=15|Need_A|tau=1.6,PASS,exactly p=15 open
+check_load_cap,M2-Load|p=15|Need_A|tau=1.6,PASS,max_load=0.106463 <= tau/p=0.106667
+check_water_barrier,M2-Load|p=15|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,exp2|p=15,INFO,"L_min=10.762889 (M2-Load tau=1.6 effective L), L_max=35.477949 (M1-Geo effective worst-case), D_max=23.100000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,exactly p=15 open
+check_distance_cap,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,effective cap holds for D_max=23.1; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,max_load=0.106545 <= tau/p=0.106667
+check_water_barrier,M3|p=15|Need_A|D=23.1000|tau=1.6,PASS,zero water-barrier violations
+water_barrier_fallback,M0|p=20|Need_A,INFO,water_barrier_violations=90
+solve_status,M0|p=20|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=20|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=20|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=20|Need_A,PASS,exactly p=20 open
+solve_status,M1-Geo|p=20|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=20|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=20|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=20|Need_A,PASS,exactly p=20 open
+check_water_barrier,M1-Geo|p=20|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=20|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=20|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=20|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=20|Need_A,PASS,exactly p=20 open
+check_water_barrier,M2|p=20|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=20|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=20|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=20|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=20|Need_A|tau=1.6,PASS,exactly p=20 open
+check_load_cap,M2-Load|p=20|Need_A|tau=1.6,PASS,max_load=0.079609 <= tau/p=0.080000
+check_water_barrier,M2-Load|p=20|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,exp2|p=20,INFO,"L_min=7.136382 (M2-Load tau=1.6 effective L), L_max=13.136891 (M1-Geo effective worst-case), D_max=10.100000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,exactly p=20 open
+check_distance_cap,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,effective cap holds for D_max=10.1; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,max_load=0.079942 <= tau/p=0.080000
+check_water_barrier,M3|p=20|Need_A|D=10.1000|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,exactly p=20 open
+check_distance_cap,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,effective cap holds for D_max=10.1; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,max_load=0.079453 <= tau/p=0.080000
+check_water_barrier,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,zero water-barrier violations
+check_district_quota,M3-Quota|p=20|Need_A|D=10.1000|tau=1.6,PASS,all 18 districts have at least one open site
+calibrate_d_max,exp2|p=25,INFO,"L_min=5.795495 (M2-Load tau=1.6 effective L), L_max=13.136891 (M1-Geo effective worst-case), D_max=9.500000 (midpoint rounded to 0.1 km)."
+solve_status,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,effective cap holds for D_max=9.5; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,zero water-barrier violations
+check_district_quota,M3-Quota|p=25|Need_A|D=9.5000|tau=1.6,PASS,all 18 districts have at least one open site
+water_barrier_fallback,M0|p=30|Need_A,INFO,water_barrier_violations=80
+solve_status,M0|p=30|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=30|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=30|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=30|Need_A,PASS,exactly p=30 open
+solve_status,M1-Geo|p=30|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=30|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=30|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=30|Need_A,PASS,exactly p=30 open
+check_water_barrier,M1-Geo|p=30|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=30|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=30|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=30|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=30|Need_A,PASS,exactly p=30 open
+check_water_barrier,M2|p=30|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=30|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=30|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=30|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=30|Need_A|tau=1.6,PASS,exactly p=30 open
+check_load_cap,M2-Load|p=30|Need_A|tau=1.6,PASS,max_load=0.053170 <= tau/p=0.053333
+check_water_barrier,M2-Load|p=30|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,exp2|p=30,INFO,"L_min=7.136382 (M2-Load tau=1.6 effective L), L_max=13.136891 (M1-Geo effective worst-case), D_max=10.100000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,exactly p=30 open
+check_distance_cap,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,effective cap holds for D_max=10.1; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,max_load=0.051837 <= tau/p=0.053333
+check_water_barrier,M3|p=30|Need_A|D=10.1000|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,exactly p=30 open
+check_distance_cap,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,effective cap holds for D_max=10.1; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,max_load=0.051837 <= tau/p=0.053333
+check_water_barrier,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,zero water-barrier violations
+check_district_quota,M3-Quota|p=30|Need_A|D=10.1000|tau=1.6,PASS,all 18 districts have at least one open site
+water_barrier_fallback,M0|p=35|Need_A,INFO,water_barrier_violations=80
+solve_status,M0|p=35|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=35|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=35|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=35|Need_A,PASS,exactly p=35 open
+solve_status,M1-Geo|p=35|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=35|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=35|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=35|Need_A,PASS,exactly p=35 open
+check_water_barrier,M1-Geo|p=35|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=35|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=35|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=35|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=35|Need_A,PASS,exactly p=35 open
+check_water_barrier,M2|p=35|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=35|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=35|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=35|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=35|Need_A|tau=1.6,PASS,exactly p=35 open
+check_load_cap,M2-Load|p=35|Need_A|tau=1.6,PASS,max_load=0.045316 <= tau/p=0.045714
+check_water_barrier,M2-Load|p=35|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,exp2|p=35,INFO,"L_min=5.641668 (M2-Load tau=1.6 effective L), L_max=7.136382 (M1-Geo effective worst-case), D_max=6.400000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,exactly p=35 open
+check_distance_cap,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,effective cap holds for D_max=6.4; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,max_load=0.045453 <= tau/p=0.045714
+check_water_barrier,M3|p=35|Need_A|D=6.4000|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,exactly p=35 open
+check_distance_cap,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,effective cap holds for D_max=6.4; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,max_load=0.045453 <= tau/p=0.045714
+check_water_barrier,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,zero water-barrier violations
+check_district_quota,M3-Quota|p=35|Need_A|D=6.4000|tau=1.6,PASS,all 18 districts have at least one open site
+water_barrier_fallback,M0|p=40|Need_A,INFO,water_barrier_violations=0
+solve_status,M0|p=40|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M0|p=40|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M0|p=40|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M0|p=40|Need_A,PASS,exactly p=40 open
+solve_status,M1-Geo|p=40|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=40|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=40|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=40|Need_A,PASS,exactly p=40 open
+check_water_barrier,M1-Geo|p=40|Need_A,PASS,zero water-barrier violations
+solve_status,M2|p=40|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M2|p=40|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M2|p=40|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M2|p=40|Need_A,PASS,exactly p=40 open
+check_water_barrier,M2|p=40|Need_A,PASS,zero water-barrier violations
+solve_status,M2-Load|p=40|Need_A|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M2-Load|p=40|Need_A|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M2-Load|p=40|Need_A|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M2-Load|p=40|Need_A|tau=1.6,PASS,exactly p=40 open
+check_load_cap,M2-Load|p=40|Need_A|tau=1.6,PASS,max_load=0.039933 <= tau/p=0.040000
+check_water_barrier,M2-Load|p=40|Need_A|tau=1.6,PASS,zero water-barrier violations
+calibrate_d_max,exp2|p=40,INFO,"L_min=4.885085 (M2-Load tau=1.6 effective L), L_max=7.136382 (M1-Geo effective worst-case), D_max=6.000000 (midpoint rounded to 0.1 km)."
+solve_status,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,exactly p=40 open
+check_distance_cap,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,effective cap holds for D_max=6.0; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,max_load=0.039386 <= tau/p=0.040000
+check_water_barrier,M3|p=40|Need_A|D=6.0000|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,exactly p=40 open
+check_distance_cap,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,effective cap holds for D_max=6.0; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,max_load=0.039386 <= tau/p=0.040000
+check_water_barrier,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,zero water-barrier violations
+check_district_quota,M3-Quota|p=40|Need_A|D=6.0000|tau=1.6,PASS,all 18 districts have at least one open site
+solve_status,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,effective cap holds for D_max=5.795494601927882; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,max_load=0.063829 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=5.7955|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,effective cap holds for D_max=6.462894269794629; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,max_load=0.063777 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=6.4629|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,effective cap holds for D_max=7.130293937661376; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,max_load=0.063777 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=7.1303|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,effective cap holds for D_max=8.465093273394869; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=8.4651|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,effective cap holds for D_max=9.132492941261615; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=9.1325|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,effective cap holds for D_max=9.799892609128364; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=9.7999|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,effective cap holds for D_max=10.46729227699511; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=10.4673|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,effective cap holds for D_max=11.134691944861856; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=11.1347|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,effective cap holds for D_max=11.802091612728603; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=11.8021|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,effective cap holds for D_max=12.46949128059535; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=12.4695|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,effective cap holds for D_max=13.136890948462096; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=13.1369|tau=1.6,PASS,zero water-barrier violations
+pareto_knee,M3,INFO,Knee is the feasible tau=1.6 point closest to the utopia of best need-weighted average distance and smallest effective D_max. D_max=7.797694
+solve_status,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,max_load=0.051883 <= tau/p=0.052000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=1.3,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,status=FEASIBLE_AT_TIME_LIMIT
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,max_load=0.055971 <= tau/p=0.056000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=1.4,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,max_load=0.059969 <= tau/p=0.060000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=1.5,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,max_load=0.071862 <= tau/p=0.072000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=1.8,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=2,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=2,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=2,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=2,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=2,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=2,PASS,max_load=0.078725 <= tau/p=0.080000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=2,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=inf,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=4.1642|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=4.1642|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=4.1642|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=4.1642|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=4.1642|tau=inf,PASS,effective cap holds for D_max=4.164165776077978; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=4.1642|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=4.9799|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=4.9799|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=4.9799|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=4.9799|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=4.9799|tau=inf,PASS,effective cap holds for D_max=4.979868064476534; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=4.9799|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=5.7956|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=5.7956|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=5.7956|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=5.7956|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=5.7956|tau=inf,PASS,effective cap holds for D_max=5.795570352875091; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=5.7956|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=6.6113|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=6.6113|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=6.6113|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=6.6113|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=6.6113|tau=inf,PASS,effective cap holds for D_max=6.611272641273647; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=6.6113|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.4270|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.4270|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.4270|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.4270|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.4270|tau=inf,PASS,effective cap holds for D_max=7.426974929672203; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=7.4270|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=8.2427|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=8.2427|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=8.2427|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=8.2427|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=8.2427|tau=inf,PASS,effective cap holds for D_max=8.24267721807076; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=8.2427|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=9.0584|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=9.0584|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=9.0584|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=9.0584|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=9.0584|tau=inf,PASS,effective cap holds for D_max=9.058379506469315; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=9.0584|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=9.8741|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=9.8741|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=9.8741|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=9.8741|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=9.8741|tau=inf,PASS,effective cap holds for D_max=9.87408179486787; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=9.8741|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=10.6898|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=10.6898|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=10.6898|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=10.6898|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=10.6898|tau=inf,PASS,effective cap holds for D_max=10.689784083266428; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=10.6898|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=11.5055|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=11.5055|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=11.5055|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=11.5055|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=11.5055|tau=inf,PASS,effective cap holds for D_max=11.505486371664983; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=11.5055|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=12.3212|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=12.3212|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=12.3212|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=12.3212|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=12.3212|tau=inf,PASS,effective cap holds for D_max=12.321188660063541; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=12.3212|tau=inf,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=13.1369|tau=inf,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=13.1369|tau=inf,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=13.1369|tau=inf,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=13.1369|tau=inf,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=13.1369|tau=inf,PASS,effective cap holds for D_max=13.136890948462096; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_water_barrier,M3|p=25|Need_A|D=13.1369|tau=inf,PASS,zero water-barrier violations
+headline_d_max,M3,INFO,Headline D_max is the Pareto knee at 7.797694 km. Provisional midpoint was 9.5. The knee replaces the midpoint.
+solve_status,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,max_load=0.063590 <= tau/p=0.064000
+check_water_barrier,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+check_district_quota,M3-Quota|p=25|Need_A|D=7.7977|tau=1.6,PASS,all 18 districts have at least one open site
+fig1_crs,visualize,INFO,"wgs84: first vertex (114.159915, 22.281994) is degree-scale lon/lat; pyproj Transformer EPSG:4326 -> EPSG:2326 with always_xy=True. features=452, geometry_types=Point. sample HK1980=(834520.247, 815901.930). Point geometries are a CRS check, not a coastline. CRS check vs CSV HK1980: n=452, median |ΔE|=0.4 mm, median |ΔN|=0.2 mm, max |ΔE|=0.5 mm, max |ΔN|=0.2 mm. No polygon overlay; zone markers are CSV HK1980 coordinates."
+solve_status,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,max_load=0.063581 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_B|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,max_load=0.063745 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_C|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,max_load=0.063083 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_D|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,max_load=0.063216 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_Pop|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+site_filter,candidate_sites,INFO,Dropped sites with is_restricted_room_only from the only.*room regex. site_ids=['S003']. No site id is hardcoded. Remaining sites=114.
+solve_status,M1-Geo|p=25|Need_A,PASS,status=OPTIMAL
+check_single_assignment,M1-Geo|p=25|Need_A,PASS,all zones assigned once
+check_no_closed_assignment,M1-Geo|p=25|Need_A,PASS,no leakage to closed sites
+check_facility_budget,M1-Geo|p=25|Need_A,PASS,exactly p=25 open
+check_water_barrier,M1-Geo|p=25|Need_A,PASS,zero water-barrier violations
+solve_status,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,status=OPTIMAL
+check_single_assignment,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,all zones assigned once
+check_no_closed_assignment,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,no leakage to closed sites
+check_facility_budget,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,exactly p=25 open
+check_distance_cap,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,effective cap holds for D_max=7.7976936055281225; raw max assigned distance=24.729790 km (structural pins may exceed D_max)
+check_load_cap,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,max_load=0.063934 <= tau/p=0.064000
+check_water_barrier,M3|p=25|Need_A|D=7.7977|tau=1.6,PASS,zero water-barrier violations
+disruption_5a,M1-Geo,INFO,"closed=['S052', 'S022', 'S033']; unserved_zones=0; post_closure_peak_load_pct=11.731176570841962"
+disruption_5b,M1-Geo,INFO,"50 trials, seed 3010, close 5, protect one site in each isolated macro-region when that region has an open site."
+disruption_5a,M3,INFO,"closed=['S033', 'S026', 'S081']; unserved_zones=0; post_closure_peak_load_pct=11.409091225864172"
+disruption_5b,M3,INFO,"50 trials, seed 3010, close 5, protect one site in each isolated macro-region when that region has an open site."
