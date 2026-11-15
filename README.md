@@ -146,6 +146,7 @@ On the reference run, `coptpy` was not installed and the size-limited Gurobi lic
 From this repository root:
 
 ```bash
+git clone https://github.com/M-man2591/hk-nonprofit-food-optimization.git && cd hk-nonprofit-food-optimization
 pip install -r requirements.txt
 python main.py --milestone 1
 python main.py --milestone 2
@@ -213,6 +214,8 @@ District change from M1-Geo to M3.
 | `data/candidate_sites.geojson` | 115 points | CRS check against the hall CSV |
 
 Parameter values live in `src/config.py`.
+
+Source attribution: Underlying demographic counts and community hall locations are derived from Hong Kong public data (2021 Population Census by DCCA, Census and Statistics Department; Community Halls and Community Centres list, Home Affairs Department).
 
 ## License
 
