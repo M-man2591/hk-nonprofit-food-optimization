@@ -399,7 +399,10 @@ def _zone_frame(prepared: PreparedData) -> pd.DataFrame:
     missing = [c for c in ("zone_id", "x_coord", "y_coord", "Need_A") if c not in prepared.zones.columns]
     if missing:
         raise KeyError(f"prepared.zones missing {missing}")
-    zones = prepared.zones.loc[:, ["zone_id", "x_coord", "y_coord", "Need_A"]].copy()
+    columns = ["zone_id", "x_coord", "y_coord", "Need_A"]
+    if "macro_region" in prepared.zones.columns:
+        columns.append("macro_region")
+    zones = prepared.zones.loc[:, columns].copy()
     zones["zone_id"] = zones["zone_id"].astype(str)
     zones["x_coord"] = zones["x_coord"].astype(float)
     zones["y_coord"] = zones["y_coord"].astype(float)
@@ -641,6 +644,45 @@ def _place_legend_below(
     )
 
 
+def _annotate_macro_regions(ax_list: Sequence[Axes], zones: pd.DataFrame) -> None:
+    """Place one quiet label per isolated landmass on every map panel."""
+    if "macro_region" not in zones.columns:
+        return
+    groups = {
+        "Hong Kong Island": zones["macro_region"].eq("HK_Island"),
+        "Islands": zones["macro_region"].eq("Islands"),
+        "Kowloon & NT": zones["macro_region"].isin(["Kowloon", "New_Territories_Mainland"]),
+    }
+    anchors: list[tuple[str, float, float]] = []
+    for label, mask in groups.items():
+        block = zones.loc[mask, ["x_coord", "y_coord"]].dropna()
+        if block.empty:
+            continue
+        anchors.append(
+            (label, float(block["x_coord"].median()), float(block["y_coord"].median()))
+        )
+    for ax in ax_list:
+        for label, x_pos, y_pos in anchors:
+            ax.text(
+                x_pos,
+                y_pos,
+                label,
+                fontsize=8,
+                color="#334155",
+                alpha=0.85,
+                ha="center",
+                va="center",
+                style="italic",
+                zorder=4,
+                bbox={
+                    "boxstyle": "round,pad=0.18",
+                    "facecolor": "white",
+                    "edgecolor": "none",
+                    "alpha": 0.55,
+                },
+            )
+
+
 def fig1_spatial_network_map(
     prepared: PreparedData,
     panels: Sequence[Mapping[str, Any]],
@@ -764,10 +806,12 @@ def fig1_spatial_network_map(
         ax.set_xlim(xlim)
         ax.set_ylim(ylim)
 
+    _annotate_macro_regions(ax_list, zones)
     sm = plt.cm.ScalarMappable(norm=norm_color, cmap=cmap)
     sm.set_array(need)
     cbar = fig.colorbar(sm, ax=ax_list, fraction=0.03, pad=0.02)
-    cbar.set_label("Need_A weight")
+    cbar.ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _pos: f"{value * 100:.2f}"))
+    cbar.set_label("Share of territory-wide Need_A (%)")
     handles = [
         Line2D(
             [0],
@@ -935,10 +979,10 @@ def _select_knee(curve: pd.DataFrame) -> Optional[pd.Series]:
     return ref.iloc[pos]
 
 
-def _safe_legend(ax: Axes) -> None:
-    handles, _labels = ax.get_legend_handles_labels()
+def _safe_legend(ax: Axes, loc: str = "best") -> None:
+    handles, labels = ax.get_legend_handles_labels()
     if handles:
-        ax.legend(handles, _labels, frameon=False, fontsize=8)
+        ax.legend(handles, labels, frameon=False, fontsize=8, loc=loc)
 
 
 def _knee_position(dmax: np.ndarray, wavg: np.ndarray) -> int:
@@ -1540,13 +1584,23 @@ def fig3_access_distribution_comparison(
     ax_e.axvline(_ACCESS_KM, color="#E45756", linestyle="--", linewidth=1.0, label="1.5 km")
     ax_e.set_xlabel("Assigned distance (km)")
     ax_e.set_ylabel("Need-weighted cumulative share")
-    ax_e.relim()
-    ax_e.autoscale_view()
-    ax_e.set_xlim(0.0, ax_e.get_xlim()[1])
+    ax_e.set_xlim(0.0, 8.0)
     ax_e.set_ylim(0.0, 1.02)
     ax_e.set_title("Need-weighted ECDF of access distance")
     ax_e.grid(True, linestyle="--", linewidth=0.4, alpha=0.5)
-    _safe_legend(ax_e)
+    ax_e.text(
+        0.98,
+        0.04,
+        "Structural tail: T09 (Lamma & Po Toi) is assigned 24.73 km.\n"
+        "The need-weighted ECDF reaches 1.0 at that distance.",
+        transform=ax_e.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=7.5,
+        color="0.25",
+        linespacing=1.25,
+    )
+    _safe_legend(ax_e, loc="center right")
     if ecdf_drawn == 0:
         ax_e.text(0.5, 0.5, "No solved assignments", ha="center", va="center", transform=ax_e.transAxes)
 
