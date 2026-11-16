@@ -24,7 +24,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Literal, Never, Sequence, TypedDict
+from typing import Any, Literal, Never, Sequence, TypedDict, cast
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
@@ -1161,16 +1161,17 @@ def _place_labels(
     style: MapStyle,
     mode: LabelMode,
     fontsize: float,
+    radius_px: Sequence[float] | None = None,
 ) -> list[tuple[Any, float, float]]:
     """Place labels. District mode returns (text, origin x, origin y) for a later nudge."""
     if not items:
         return []
     if mode == "district":
         allow_origin = True
-        radii: tuple[float, ...] = (18, 38, 58, 82, 108, 134)
+        radii = tuple(radius_px) if radius_px is not None else (18, 38, 58, 82, 108, 134)
     elif mode == "callout":
         allow_origin = False
-        radii = (20, 36, 54, 74, 96)
+        radii = tuple(radius_px) if radius_px is not None else (20, 36, 54, 74, 96)
     else:
         unexpected: Never = mode
         raise AssertionError(unexpected)
@@ -1395,11 +1396,13 @@ def _finish_png(fig: Figure, path: Path, facecolor: str) -> None:
 
 
 def _map_subtitle(model: str, crossings: int) -> str:
-    if model == "M3":
+    if model in {"M3", "M3-Quota"}:
         text = (
             f"p = {config.P_HEADLINE} · Need_A · τ = {float(config.TAU_HEADLINE):g} · "
             f"D_max = {HEADLINE_D_MAX_KM:.3f} km"
         )
+        if model == "M3-Quota":
+            text += " · at least one hall in every district"
     elif model == "M1-Geo":
         text = f"p = {config.P_HEADLINE} · Need_A · water barrier enforced"
     elif model == "M0":
@@ -1872,6 +1875,286 @@ def _write_outputs(
     paths.extend([m3_csv, all_csv, spider_csv, open_csv, html_path])
     _assert_small(paths)
     return paths
+
+
+def load_coastline(zone_xy: np.ndarray) -> list[tuple[np.ndarray, list[np.ndarray]]]:
+    """Read the DCCA polygons in place and return simplified HK1980 rings.
+
+    The source GeoJSON stays outside this repository. The rings are the same
+    ones used by the headline coastline maps.
+    """
+    xy = np.asarray(zone_xy, dtype=float)
+    polygons, _mode = _load_land(_find_polygon_geojson(), xy)
+    median_x = float(np.nanmedian(xy[:, 0]))
+    median_y = float(np.nanmedian(xy[:, 1]))
+    land_xy = np.concatenate([exterior[:, :2] for exterior, _holes in polygons], axis=0)
+    covers = (
+        float(land_xy[:, 0].min()) - 5_000 <= median_x <= float(land_xy[:, 0].max()) + 5_000
+        and float(land_xy[:, 1].min()) - 5_000 <= median_y <= float(land_xy[:, 1].max()) + 5_000
+    )
+    if not covers:
+        raise RuntimeError("Simplified land polygons do not cover the demand-zone HK1980 coordinates.")
+    return polygons
+
+
+def assignment_frame(prepared: PreparedData, result: SolveResult, model: str) -> pd.DataFrame:
+    """Zone assignment table in HK1980 metres, with Need_A percent and WGS84."""
+    floors = zone_structural_min(prepared)
+    to_wgs = Transformer.from_crs("EPSG:2326", "EPSG:4326", always_xy=True)
+    return _solution_frame(prepared, result, model, floors, to_wgs)
+
+
+def open_hall_frame(prepared: PreparedData, result: SolveResult, frame: pd.DataFrame) -> pd.DataFrame:
+    """One row per open hall, with HK1980 coordinates and load percent."""
+    to_wgs = Transformer.from_crs("EPSG:2326", "EPSG:4326", always_xy=True)
+    return _star_frame(prepared, result, frame, to_wgs)
+
+
+def draw_coastline_map(
+    frame: pd.DataFrame,
+    stars: pd.DataFrame,
+    polygons: Sequence[tuple[np.ndarray, list[np.ndarray]]],
+    path: Path,
+    *,
+    title: str,
+    theme: ThemeName,
+    need_max: float,
+) -> None:
+    """One full-territory coastline map in the headline light or dark style."""
+    _draw_large_map(frame, stars, polygons, path, title=title, theme=theme, need_max=need_max)
+
+
+def _recolored(style: MapStyle, face: str, edge: str) -> MapStyle:
+    copied = dict(style)
+    copied["star_face"] = face
+    copied["star_edge"] = edge
+    return cast(MapStyle, copied)
+
+
+def _membership_sizes(part: pd.DataFrame, base: float, gain: float, floor: float) -> np.ndarray:
+    if part.empty:
+        return np.array([], dtype=float)
+    sizes = _star_sizes(part["site_load_pct"].to_numpy(dtype=float), base, gain)
+    return np.maximum(sizes, floor)
+
+
+def draw_site_swap_map(
+    left_name: str,
+    left_frame: pd.DataFrame,
+    left_stars: pd.DataFrame,
+    right_name: str,
+    right_frame: pd.DataFrame,
+    right_stars: pd.DataFrame,
+    polygons: Sequence[tuple[np.ndarray, list[np.ndarray]]],
+    path: Path,
+    *,
+    only_left: Sequence[str],
+    only_right: Sequence[str],
+    annotation: str,
+    need_max: float,
+) -> None:
+    """Side-by-side coastline maps that separate shared halls from a site swap.
+
+    Filled stars are open on that panel. Hollow stars are the halls the other
+    panel opens instead. Land, sea, need colour, and spiders match the light
+    headline maps.
+    """
+    style = _style_for("light")
+    cmap = _need_cmap("light")
+    norm = Normalize(vmin=0.0, vmax=need_max)
+    left_ids = set(left_stars["site_id"].astype(str))
+    right_ids = set(right_stars["site_id"].astype(str))
+    only_left_ids = {str(site_id) for site_id in only_left}
+    only_right_ids = {str(site_id) for site_id in only_right}
+    if only_left_ids != left_ids - right_ids or only_right_ids != right_ids - left_ids:
+        raise RuntimeError("Swap ids do not match the open-hall sets on the two maps.")
+    shared_ids = left_ids & right_ids
+    shared_face = style["star_face"]
+    left_only_face = "#1d4ed8"
+    right_only_face = "#c2410c"
+    xlim, ylim = _data_limits(polygons, left_frame, pd.concat([left_stars, right_stars], ignore_index=True))
+    figure = plt.figure(figsize=(18, 9), facecolor=style["sea"])
+    figure.subplots_adjust(left=0.045, right=0.90, bottom=0.13, top=0.76, wspace=0.14)
+    axes = [figure.add_subplot(1, 2, 1), figure.add_subplot(1, 2, 2)]
+    panels = (
+        (left_name, left_frame, left_stars, only_left_ids, left_only_face, right_stars, only_right_ids, right_only_face),
+        (right_name, right_frame, right_stars, only_right_ids, right_only_face, left_stars, only_left_ids, left_only_face),
+    )
+    label_jobs: list[tuple[Any, pd.DataFrame, np.ndarray, list[tuple[float, float, str, str]]]] = []
+    for ax, panel in zip(axes, panels):
+        name, frame, own, own_ids, own_face, other, other_ids, other_face = panel
+        _draw_land(ax, polygons, style)
+        violation = frame["cross_water_violation"].to_numpy(dtype=int) == 1
+        _add_lines(ax, frame, ~violation, style["spider"], style["spider_alpha"], style["spider_lw"], 2)
+        _add_lines(ax, frame, violation, style["cross"], 0.8, 0.85, 2.4)
+        zone_sizes = _zone_sizes(frame["need_a_pct"].to_numpy(dtype=float), 11.0, 36.0)
+        _scatter_zones(ax, frame, zone_sizes, cmap, norm, style)
+        own_key = own["site_id"].astype(str)
+        other_key = other["site_id"].astype(str)
+        shared = own.loc[own_key.isin(shared_ids)]
+        unique = own.loc[own_key.isin(own_ids)]
+        hollow = other.loc[other_key.isin(other_ids)]
+        shared_sizes = _membership_sizes(shared, 70.0, 520.0, 70.0)
+        unique_sizes = _membership_sizes(unique, 160.0, 640.0, 260.0)
+        hollow_sizes = np.full(len(hollow), 240.0)
+        _scatter_stars(ax, shared, shared_sizes, _recolored(style, shared_face, "#ffffff"), mark_cap=False)
+        _scatter_stars(ax, unique, unique_sizes, _recolored(style, own_face, "#ffffff"), mark_cap=False)
+        if not hollow.empty:
+            ax.scatter(
+                hollow["x"],
+                hollow["y"],
+                s=hollow_sizes * 1.55,
+                marker="*",
+                c="#ffffff",
+                linewidths=0,
+                zorder=5.2,
+            )
+            ax.scatter(
+                hollow["x"],
+                hollow["y"],
+                s=hollow_sizes,
+                marker="*",
+                facecolors="none",
+                edgecolors=other_face,
+                linewidths=1.15,
+                zorder=5.4,
+            )
+        _style_axis(ax, style, xlim, ylim)
+        title = ax.set_title(
+            f"{name}\n{_banner(frame)}",
+            fontsize=11,
+            color=style["text"],
+            pad=8,
+            linespacing=1.35,
+        )
+        title.set_bbox(
+            {
+                "boxstyle": "round,pad=0.28",
+                "facecolor": style["banner_face"],
+                "edgecolor": style["banner_edge"],
+                "linewidth": 0.6,
+            }
+        )
+        pieces = [part.loc[:, ["x", "y"]] for part in (shared, unique, hollow) if not part.empty]
+        size_parts = [arr for arr in (shared_sizes, unique_sizes, hollow_sizes) if len(arr)]
+        stacked = pd.concat(pieces, ignore_index=True) if pieces else pd.DataFrame(columns=["x", "y"])
+        stacked_sizes = np.concatenate(size_parts) if size_parts else np.array([], dtype=float)
+        labels: list[tuple[float, float, str, str]] = []
+        if not unique.empty:
+            labels.extend(
+                (float(row.x), float(row.y), str(row.site_id), own_face)
+                for row in unique.itertuples(index=False)
+            )
+        if not hollow.empty:
+            labels.extend(
+                (float(row.x), float(row.y), str(row.site_id), other_face)
+                for row in hollow.itertuples(index=False)
+            )
+        label_jobs.append((ax, stacked, stacked_sizes, labels))
+    axes[1].set_ylabel("")
+    _add_colorbar(figure, axes, cmap, norm, style)
+    figure.text(
+        0.46,
+        0.975,
+        f"{left_name} and {right_name}",
+        ha="center",
+        va="top",
+        fontsize=16,
+        fontweight="bold",
+        color=style["text"],
+    )
+    figure.text(
+        0.46,
+        0.928,
+        annotation,
+        ha="center",
+        va="top",
+        fontsize=9,
+        color=style["text"],
+        linespacing=1.35,
+        bbox={
+            "boxstyle": "round,pad=0.35",
+            "facecolor": style["banner_face"],
+            "edgecolor": style["banner_edge"],
+            "linewidth": 0.7,
+        },
+    )
+    handles = [
+        Line2D(
+            [0],
+            [0],
+            marker="o",
+            color="none",
+            markerfacecolor="#f4a261",
+            markeredgecolor="white",
+            markersize=7,
+            label="Demand zone (Need_A)",
+        ),
+        Line2D([0], [0], color=style["spider"], lw=1.3, label="Assignment"),
+        Line2D(
+            [0],
+            [0],
+            marker="*",
+            color="none",
+            markerfacecolor=shared_face,
+            markeredgecolor="white",
+            markersize=13,
+            label=f"Shared hall ({len(shared_ids)})",
+        ),
+        Line2D(
+            [0],
+            [0],
+            marker="*",
+            color="none",
+            markerfacecolor=left_only_face,
+            markeredgecolor="white",
+            markersize=13,
+            label=f"{left_name} only",
+        ),
+        Line2D(
+            [0],
+            [0],
+            marker="*",
+            color="none",
+            markerfacecolor=right_only_face,
+            markeredgecolor="white",
+            markersize=13,
+            label=f"{right_name} only",
+        ),
+    ]
+    legend = figure.legend(
+        handles=handles,
+        loc="lower center",
+        ncol=len(handles),
+        frameon=False,
+        fontsize=8.5,
+        bbox_to_anchor=(0.46, 0.012),
+    )
+    for text in legend.get_texts():
+        text.set_color(style["text"])
+    figure.text(
+        0.012,
+        0.018,
+        "DCCA 2021 polygons · HK1980 Grid (EPSG:2326)",
+        ha="left",
+        va="bottom",
+        fontsize=8,
+        color=style["muted"],
+    )
+    figure.canvas.draw()
+    for ax, stacked, stacked_sizes, labels in label_jobs:
+        occupied = _other_axes_obstacles(figure, ax)
+        occupied.extend(_star_obstacles(ax, stacked, np.maximum(stacked_sizes, 1.0) * 10.0))
+        _place_labels(
+            ax,
+            labels,
+            occupied,
+            style,
+            "callout",
+            7.5,
+            radius_px=(48, 78, 112, 150, 190),
+        )
+    _finish_png(figure, path, style["sea"])
 
 
 def run_gis_pack() -> list[Path]:

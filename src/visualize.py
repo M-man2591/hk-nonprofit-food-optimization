@@ -15,8 +15,9 @@ normalize_geojson_coords(path) -> dict
     Keys: mode ("hk1980" | "wgs84" | "scatter_only"), coordinates (HK1980
     metres when converted), geometry_types, log.
 fig1_spatial_network_map(prepared, panels, out_path) -> str
-    panels: sequence of {"title", "result"} (M0, M1-Geo, M3). Returns the CRS log.
-    Each panel has a one-line subtitle under the map: average km, peak load, cross-water count.
+    panels: sequence of {"title", "result"} and an optional "caption_suffix".
+    Returns the CRS log. Each panel has a one-line subtitle under the map:
+    average km, peak load, cross-water count, then the suffix when one is set.
 fig2_pareto_tradeoff_curve(pareto_df, out_path) -> None
     Left panel: need-weighted average distance versus effective D_max for the
     tau=1.6 grid and the no-load-cap grid (curve_id A_load_cap and B_no_load_cap).
@@ -26,9 +27,9 @@ fig2_pareto_tradeoff_curve(pareto_df, out_path) -> None
     Price of fairness uses M1-Geo as the reference.
 fig3_access_distribution_comparison(prepared, results_by_name, out_path) -> None
     results_by_name maps a model name to SolveResult.
-fig4_district_winners_losers(district_delta_df, out_path) -> None
+fig4_district_winners_losers(district_delta_df, out_path, comparison_name="M3") -> None
     Columns: district_clean (or district) and delta_avg_dist_km
-    (M3 minus M1-Geo). Negative means a shorter trip under M3.
+    (comparison model minus M1-Geo). Negative means a shorter trip under that model.
 """
 
 from __future__ import annotations
@@ -798,7 +799,11 @@ def fig1_spatial_network_map(
                     linewidths=0.4,
                     zorder=5,
                 )
-        captions.append(_panel_caption(prepared, result))
+        caption = _panel_caption(prepared, result)
+        suffix = str(panel.get("caption_suffix") or "").strip()
+        if suffix:
+            caption = f"{caption} | {suffix}"
+        captions.append(caption)
         _style_map_axis(ax, title)
         if ax is not ax_list[0]:
             ax.set_ylabel("")
@@ -1688,11 +1693,16 @@ def _match_column(columns: Sequence[str], must: Sequence[str], avoid: Sequence[s
     return scored[0][1]
 
 
-def fig4_district_winners_losers(district_delta_df: pd.DataFrame, out_path: str | Path) -> None:
-    """Diverging district bars of mean-distance change from M1-Geo to M3.
+def fig4_district_winners_losers(
+    district_delta_df: pd.DataFrame,
+    out_path: str | Path,
+    *,
+    comparison_name: str = "M3",
+) -> None:
+    """Diverging district bars of mean-distance change from M1-Geo.
 
-    ``delta_avg_dist_km`` is M3 minus M1-Geo. Negative bars are shorter trips
-    under M3.
+    ``delta_avg_dist_km`` is the comparison model minus M1-Geo. Negative bars
+    are shorter trips under that model. The default name keeps the M3 labels.
     """
     if not isinstance(district_delta_df, pd.DataFrame):
         raise TypeError("district_delta_df must be a pandas DataFrame.")
@@ -1729,13 +1739,32 @@ def fig4_district_winners_losers(district_delta_df: pd.DataFrame, out_path: str 
             color="#222222",
         )
     ax.invert_yaxis()
-    ax.set_xlabel("Δ mean assigned distance (km), M3 − M1-Geo\nNegative values: shorter trip under M3")
+    ax.set_xlabel(
+        f"Δ mean assigned distance (km), {comparison_name} − M1-Geo\n"
+        f"Negative values: shorter trip under {comparison_name}"
+    )
     ax.set_ylabel("District")
-    ax.set_title("District change in mean distance from M1-Geo to M3")
+    ax.set_title(f"District change in mean distance from M1-Geo to {comparison_name}")
     ax.grid(True, axis="x", linestyle="--", linewidth=0.4, alpha=0.5)
     handles = [
-        Line2D([0], [0], marker="s", color="none", markerfacecolor="#3B6D8C", markersize=8, label="Shorter under M3"),
-        Line2D([0], [0], marker="s", color="none", markerfacecolor="#C44E52", markersize=8, label="Longer under M3"),
+        Line2D(
+            [0],
+            [0],
+            marker="s",
+            color="none",
+            markerfacecolor="#3B6D8C",
+            markersize=8,
+            label=f"Shorter under {comparison_name}",
+        ),
+        Line2D(
+            [0],
+            [0],
+            marker="s",
+            color="none",
+            markerfacecolor="#C44E52",
+            markersize=8,
+            label=f"Longer under {comparison_name}",
+        ),
     ]
     ax.legend(handles=handles, frameon=False, loc="upper right")
     fig.tight_layout()
