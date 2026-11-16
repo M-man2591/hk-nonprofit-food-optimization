@@ -1,0 +1,26 @@
+site_id,site_name,district,macro_region,site_lon,site_lat,site_load_pct,assigned_zones_count,is_at_6_4_cap
+S001,Western District Community Centre,Central and Western,HK_Island,114.140871,22.285903,2.55281,15,0
+S007,Aldrich Bay Community Hall,Eastern,HK_Island,114.225294,22.281916,5.741643,29,0
+S012,Ap Lei Chau Community Hall,Southern,HK_Island,114.150207,22.245094,2.914732,15,0
+S018,Moreton Terrace Activities Centre,Wan Chai,HK_Island,114.189727,22.279234,3.470538,21,0
+S019,Hung Hom Community Hall,Kowloon City,Kowloon,114.18985,22.311876,3.992441,18,0
+S026,Sau Mau Ping Community Hall,Kwun Tong,Kowloon,114.23162,22.318365,6.323322,24,0
+S028,Kai Yip Community Hall,Kwun Tong,Kowloon,114.2101,22.328328,5.798591,22,0
+S033,Lai Kok Community Hall,Sham Shui Po,Kowloon,114.156744,22.332227,6.393392,23,1
+S038,Wong Tai Sin Community Centre,Wong Tai Sin,Kowloon,114.194271,22.341017,5.748243,23,0
+S046,Mong Kok Community Hall,Yau Tsim Mong,Kowloon,114.168173,22.318416,5.613753,25,0
+S047,Cheung Chau Community Hall,Islands,Islands,114.025204,22.204892,0.455863,3,0
+S049,Tung Chung Community Hall,Islands,Islands,113.943737,22.29057,1.750881,7,0
+S051,Cheung Fat Estate Community Centre,Kwai Tsing,New_Territories_Mainland,114.102954,22.36336,5.677525,27,0
+S058,Shek Lei Community Hall,Kwai Tsing,New_Territories_Mainland,114.139277,22.366546,5.906572,24,0
+S059,North District Community Centre,North,New_Territories_Mainland,114.1288,22.50144,4.71976,19,0
+S062,Sha Tau Kok Community Hall,North,New_Territories_Mainland,114.222849,22.546121,0.233411,1,0
+S067,The Sai Kung Jockey Club Town Hall,Sai Kung,New_Territories_Mainland,114.271199,22.382867,0.681555,5,0
+S070,Sheung Tak Community Hall,Sai Kung,New_Territories_Mainland,114.256757,22.31126,5.278267,29,0
+S074,Heng On Estate Community Centre,Sha Tin,New_Territories_Mainland,114.2268,22.41732,2.542996,14,0
+S081,Sha Kok Community Hall,Sha Tin,New_Territories_Mainland,114.195297,22.377999,6.025805,24,0
+S094,Tung Cheong Street Community Hall,Tai Po,New_Territories_Mainland,114.170176,22.449787,3.592104,17,0
+S099,On Ting/Yau Oi Community Centre,Tuen Mun,New_Territories_Mainland,113.976486,22.387477,3.541768,16,0
+S102,Kin Sang Community Hall,Tuen Mun,New_Territories_Mainland,113.969081,22.406462,3.635679,15,0
+S112,Long Ping Community Hall,Yuen Long,New_Territories_Mainland,114.0235,22.4489,2.988601,15,0
+S113,Tin Ching Community Hall,Yuen Long,New_Territories_Mainland,114.002007,22.463089,4.419747,21,0

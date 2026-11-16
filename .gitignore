@@ -12,6 +12,13 @@ outputs/handover_notes.md
 group_handover/
 *.zip
 
+# Raw census polygon GeoJSON is about 25 MB. The GIS pack reads
+# DCCA_21C_raw.geojson from outside this repo and must not commit a copy.
+# Git has no size rule, so the extract is named here. This does not ignore
+# the tracked point layers data/demand_zones.geojson or data/candidate_sites.geojson.
+DCCA_21C_raw.geojson
+*_raw.geojson
+
 # Secrets, licenses, and environment artifacts
 *.lic
 .env*
