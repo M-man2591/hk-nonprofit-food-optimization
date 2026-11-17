@@ -3,9 +3,11 @@ Role: Optimization Modeling & Pipeline Architecture
 
 Expanded coastline maps and a Tableau / Leaflet GIS pack.
 
-Solves the published headline in memory (p=25, Need_A, tau=1.6, the Pareto
-knee D_max) and writes only new files under outputs/figures/maps_expanded/
-and outputs/tableau/. Publication figures and solver CSVs are not rewritten.
+Solves the published headline in memory (p=25, Need_A, tau=1.6, and the
+Pareto knee D_max where the model uses it) for M0, M1-Raw, M1-Geo, M2,
+M2-Load, M3, and M3-Quota. Writes only files under
+outputs/figures/maps_expanded/ and outputs/tableau/. Publication figures
+and solver CSVs are not rewritten.
 
 The 2021 DCCA polygons are read from their original path. That GeoJSON is
 about 25 MB, so it is never copied into this repository.
@@ -24,7 +26,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any, Literal, Never, Sequence, TypedDict, cast
+from typing import Any, Callable, Literal, Never, Sequence, TypedDict, cast
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
@@ -50,6 +52,8 @@ from .models import (
     solve_m0,
     solve_m1_geo,
     solve_m1_raw,
+    solve_m2,
+    solve_m2_load,
     solve_m3,
     zone_structural_min,
 )
@@ -65,13 +69,33 @@ from .visualize import (
 # Published Pareto knee. Titles show three decimals (7.798 km); the solve uses
 # the unrounded value.
 HEADLINE_D_MAX_KM: float = 7.797693605528123
+# Headline experiment limit for M2 and M2-Load. Other models keep the adapter default.
+HEADLINE_MINIMAX_TIME_LIMIT_SEC: float = 180.0
 # 100 * tau / p = 6.4. Halls within 0.05 points still round to 6.4%.
 CAP_TOLERANCE_PCT: float = 0.05
 LAND_SIMPLIFY_M: float = 18.0
 SIZE_LIMIT_BYTES: int = 5 * 1024 * 1024
 MAP_DIR: Path = config.FIGURES_DIR / "maps_expanded"
 TABLEAU_DIR: Path = config.OUTPUT_DIR / "tableau"
-MODEL_ORDER: tuple[str, ...] = ("M0", "M1-Raw", "M1-Geo", "M3", "M3-Quota")
+MODEL_ORDER: tuple[str, ...] = (
+    "M0",
+    "M1-Raw",
+    "M1-Geo",
+    "M2",
+    "M2-Load",
+    "M3",
+    "M3-Quota",
+)
+# Dropdown order for the interactive map. Keys match solve_m2 / solve_m2_load.
+HTML_MODELS: tuple[tuple[str, str], ...] = (
+    ("M3", "M3 Headline — Optimal"),
+    ("M3-Quota", "M3-Quota — 18/18 District Floor"),
+    ("M1-Geo", "M1-Geo — Pure Efficiency"),
+    ("M1-Raw", "M1-Raw — Unconstrained Harbour"),
+    ("M2", "M2 — Uncapacitated Minimax"),
+    ("M2-Load", "M2-Load — Load-Capped Minimax"),
+    ("M0", "M0 — Naive Greedy Baseline"),
+)
 URBAN_XLIM: tuple[float, float] = (825_000.0, 846_500.0)
 URBAN_YLIM: tuple[float, float] = (811_500.0, 831_000.0)
 ThemeName = Literal["light", "dark"]
@@ -553,27 +577,55 @@ def _require_solved(name: str, result: SolveResult) -> None:
 
 
 def _solve_headline(prepared: PreparedData) -> dict[str, SolveResult]:
+    """Solve the headline portfolio at p=25 and Need_A.
+
+    M3 and M3-Quota pass the published knee ``HEADLINE_D_MAX_KM`` and tau=1.6.
+    M2 is ``solve_m2`` with tau left unset (uncapacitated effective minimax):
+    D_max is not a constraint, because L is the objective. M2-Load is
+    ``solve_m2_load`` at tau=1.6, also without a D_max filter. Those two use
+    the 180-second headline minimax limit from the experiment runner.
+    """
     if config.P_HEADLINE != 25 or config.NEED_HEADLINE != "Need_A" or float(config.TAU_HEADLINE) != 1.6:
         raise RuntimeError("config.py headline no longer matches the GIS pack (p=25, Need_A, tau=1.6).")
     adapter = SolverAdapter()
-    jobs: tuple[tuple[str, Any], ...] = (
-        ("M0", lambda: solve_m0(prepared, p=config.P_HEADLINE, need_col=config.NEED_HEADLINE)),
-        (
-            "M1-Raw",
-            lambda: solve_m1_raw(adapter, prepared, p=config.P_HEADLINE, need_col=config.NEED_HEADLINE),
-        ),
-        (
-            "M1-Geo",
-            lambda: solve_m1_geo(adapter, prepared, p=config.P_HEADLINE, need_col=config.NEED_HEADLINE),
-        ),
+    saved_limit = float(adapter.time_limit_sec)
+    p = config.P_HEADLINE
+    need = config.NEED_HEADLINE
+
+    def _solve_m2() -> SolveResult:
+        adapter.time_limit_sec = HEADLINE_MINIMAX_TIME_LIMIT_SEC
+        try:
+            return solve_m2(adapter, prepared, p=p, need_col=need)
+        finally:
+            adapter.time_limit_sec = saved_limit
+
+    def _solve_m2_load() -> SolveResult:
+        adapter.time_limit_sec = HEADLINE_MINIMAX_TIME_LIMIT_SEC
+        try:
+            return solve_m2_load(
+                adapter,
+                prepared,
+                p=p,
+                need_col=need,
+                tau=float(config.TAU_HEADLINE),
+            )
+        finally:
+            adapter.time_limit_sec = saved_limit
+
+    jobs: tuple[tuple[str, Callable[[], SolveResult]], ...] = (
+        ("M0", lambda: solve_m0(prepared, p=p, need_col=need)),
+        ("M1-Raw", lambda: solve_m1_raw(adapter, prepared, p=p, need_col=need)),
+        ("M1-Geo", lambda: solve_m1_geo(adapter, prepared, p=p, need_col=need)),
+        ("M2", _solve_m2),
+        ("M2-Load", _solve_m2_load),
         (
             "M3",
             lambda: solve_m3(
                 adapter,
                 prepared,
-                p=config.P_HEADLINE,
+                p=p,
                 d_max=HEADLINE_D_MAX_KM,
-                need_col=config.NEED_HEADLINE,
+                need_col=need,
                 tau=float(config.TAU_HEADLINE),
                 district_quota=False,
             ),
@@ -583,9 +635,9 @@ def _solve_headline(prepared: PreparedData) -> dict[str, SolveResult]:
             lambda: solve_m3(
                 adapter,
                 prepared,
-                p=config.P_HEADLINE,
+                p=p,
                 d_max=HEADLINE_D_MAX_KM,
-                need_col=config.NEED_HEADLINE,
+                need_col=need,
                 tau=float(config.TAU_HEADLINE),
                 district_quota=True,
             ),
@@ -759,6 +811,22 @@ def _banner(frame: pd.DataFrame) -> str:
     return f"Avg {average:.2f} km | Peak load {peak:.1f}% | Cross-water {crossings}"
 
 
+def _effective_l_km(frame: pd.DataFrame) -> float:
+    """Worst assigned km among zones that are not already at their structural minimum.
+
+    Matches ``models.effective_worst_case`` when every zone has a finite floor:
+    a structural pin does not raise L. If every zone is pinned, return the
+    small positive floor used by the minimax models.
+    """
+    distance = frame["distance_km"].to_numpy(dtype=float)
+    pinned = frame["is_structural_pin"].to_numpy(dtype=int).astype(bool)
+    free = distance[~pinned]
+    free = free[np.isfinite(free)]
+    if free.size == 0:
+        return float(config.EFFECTIVE_L_FLOOR_KM)
+    return float(free.max())
+
+
 def _spider_frame(frame: pd.DataFrame) -> pd.DataFrame:
     zone_rows = pd.DataFrame(
         {
@@ -822,7 +890,7 @@ def _verify_frames(
         counts = frame.groupby("assigned_site_id", sort=False)["zone_id"].transform("count")
         if not np.array_equal(counts.to_numpy(dtype=int), frame["site_zone_count"].to_numpy(dtype=int)):
             raise RuntimeError(f"{name} site_zone_count does not match the assignment")
-    for name in ("M1-Geo", "M3", "M3-Quota"):
+    for name in ("M1-Geo", "M2", "M2-Load", "M3", "M3-Quota"):
         crossings = int(frames[name]["cross_water_violation"].sum())
         if crossings != 0:
             raise RuntimeError(f"{name} has {crossings} cross-water assignments")
@@ -867,7 +935,11 @@ def _verify_frames(
 def _print_report(frames: dict[str, pd.DataFrame]) -> None:
     print("GIS pack verification", flush=True)
     for name in MODEL_ORDER:
-        print(f"  {name} cross-water {int(frames[name]['cross_water_violation'].sum())} | {_banner(frames[name])}", flush=True)
+        print(
+            f"  {name} cross-water {int(frames[name]['cross_water_violation'].sum())} | "
+            f"{_banner(frames[name])} | Effective L {_effective_l_km(frames[name]):.3f} km",
+            flush=True,
+        )
     t09 = frames["M3"].loc[frames["M3"]["zone_id"].eq("T09")].iloc[0]
     peng = frames["M3"].loc[frames["M3"]["zone_name"].astype(str).str.contains("Peng Chau", case=False)].iloc[0]
     print(
@@ -1558,61 +1630,137 @@ def _hex_colors(values: np.ndarray, cmap: Any, norm: Normalize) -> list[str]:
     return [to_hex(row, keep_alpha=False) for row in rgba]
 
 
-def _assign_blob(row: Any) -> dict[str, object]:
-    return {
-        "id": str(row.assigned_site_id),
-        "name": str(row.assigned_site_name),
-        "lon": round(float(row.site_lon), 6),
-        "lat": round(float(row.site_lat), 6),
-        "km": round(float(row.distance_km), 4),
-        "load": round(float(row.site_load_pct), 4),
-        "cross": int(row.cross_water_violation),
-    }
+def _aligned_zones(frame: pd.DataFrame, zone_ids: pd.Series) -> pd.DataFrame:
+    labels = zone_ids.astype(str).tolist()
+    indexed = frame.set_index(frame["zone_id"].astype(str), drop=False)
+    aligned = indexed.loc[labels]
+    if aligned["zone_id"].astype(str).tolist() != labels:
+        raise RuntimeError("Zone ids could not be aligned across models")
+    return aligned.reset_index(drop=True)
 
 
-def _html_payload(frames: dict[str, pd.DataFrame], stars: pd.DataFrame, need_max: float) -> dict[str, Any]:
-    m3 = frames["M3"]
-    others = {
-        "m0": {str(row.zone_id): row for row in frames["M0"].itertuples(index=False)},
-        "m1": {str(row.zone_id): row for row in frames["M1-Geo"].itertuples(index=False)},
-    }
-    colors = _hex_colors(m3["need_a_pct"].to_numpy(dtype=float), plt.get_cmap("YlOrRd"), Normalize(vmin=0.0, vmax=need_max))
-    zones: list[dict[str, Any]] = []
-    for row, color in zip(m3.itertuples(index=False), colors):
-        zone_id = str(row.zone_id)
-        zones.append(
+def _assignment_blobs(frame: pd.DataFrame) -> list[dict[str, object]]:
+    distance = frame["distance_km"].to_numpy(dtype=float)
+    within_2 = np.isfinite(distance) & (distance <= 2.0)
+    site_id = frame["assigned_site_id"].astype(str).to_numpy()
+    site_name = frame["assigned_site_name"].astype(str).to_numpy()
+    site_district = frame["assigned_site_district"].astype(str).to_numpy()
+    lon = frame["site_lon"].to_numpy(dtype=float)
+    lat = frame["site_lat"].to_numpy(dtype=float)
+    cross = frame["cross_water_violation"].to_numpy(dtype=int)
+    within_15 = frame["within_1_5km"].to_numpy(dtype=int)
+    pin = frame["is_structural_pin"].to_numpy(dtype=int)
+    blobs: list[dict[str, object]] = []
+    for i in range(len(frame)):
+        blobs.append(
             {
-                "id": zone_id,
-                "name": str(row.zone_name),
-                "district": str(row.district),
-                "region": str(row.macro_region),
-                "lon": round(float(row.zone_lon), 6),
-                "lat": round(float(row.zone_lat), 6),
-                "need": round(float(row.need_a_pct), 4),
-                "pop": int(row.population),
-                "color": color,
-                "m3": _assign_blob(row),
-                "m0": _assign_blob(others["m0"][zone_id]),
-                "m1": _assign_blob(others["m1"][zone_id]),
+                "site_id": str(site_id[i]),
+                "site_name": str(site_name[i]),
+                "site_district": str(site_district[i]),
+                "lon": round(float(lon[i]), 6),
+                "lat": round(float(lat[i]), 6),
+                "km": round(float(distance[i]), 6),
+                "cross_water": int(cross[i]),
+                "within_1_5km": int(within_15[i]),
+                "within_2_0km": int(bool(within_2[i])),
+                "structural_pin": bool(int(pin[i])),
             }
         )
-    halls = [
-        {
-            "id": str(row.site_id),
-            "name": str(row.site_name),
-            "district": str(row.district),
-            "region": str(row.macro_region),
-            "lon": round(float(row.site_lon), 6),
-            "lat": round(float(row.site_lat), 6),
-            "load": round(float(row.site_load_pct), 4),
-            "zones": int(row.assigned_zones_count),
-            "cap": int(row.is_at_6_4_cap),
+    return blobs
+
+
+def _hall_blobs(stars: pd.DataFrame) -> list[dict[str, object]]:
+    load = stars["site_load_pct"].to_numpy(dtype=float)
+    zones = stars["assigned_zones_count"].to_numpy(dtype=int)
+    cap = stars["is_at_6_4_cap"].to_numpy(dtype=int)
+    lon = stars["site_lon"].to_numpy(dtype=float)
+    lat = stars["site_lat"].to_numpy(dtype=float)
+    site_id = stars["site_id"].astype(str).to_numpy()
+    site_name = stars["site_name"].astype(str).to_numpy()
+    district = stars["district"].astype(str).to_numpy()
+    region = stars["macro_region"].astype(str).to_numpy()
+    blobs: list[dict[str, object]] = []
+    for i in range(len(stars)):
+        blobs.append(
+            {
+                "id": str(site_id[i]),
+                "name": str(site_name[i]),
+                "district": str(district[i]),
+                "region": str(region[i]),
+                "lon": round(float(lon[i]), 6),
+                "lat": round(float(lat[i]), 6),
+                "load_pct": round(float(load[i]), 4),
+                "zones_count": int(zones[i]),
+                "at_cap": bool(int(cap[i])),
+            }
+        )
+    return blobs
+
+
+def _html_payload(
+    frames: dict[str, pd.DataFrame],
+    stars: dict[str, pd.DataFrame],
+    need_max: float,
+) -> dict[str, Any]:
+    if {key for key, _label in HTML_MODELS} != set(MODEL_ORDER):
+        raise RuntimeError("HTML model keys and MODEL_ORDER diverged")
+    missing = [key for key, _label in HTML_MODELS if key not in frames or key not in stars]
+    if missing:
+        raise RuntimeError(f"HTML payload is missing solved models: {missing}")
+    m3 = frames["M3"]
+    zone_ids = m3["zone_id"].astype(str)
+    colors = _hex_colors(
+        m3["need_a_pct"].to_numpy(dtype=float),
+        plt.get_cmap("YlOrRd"),
+        Normalize(vmin=0.0, vmax=need_max),
+    )
+    assignments = {
+        key: _assignment_blobs(_aligned_zones(frames[key], zone_ids))
+        for key, _label in HTML_MODELS
+    }
+    need = m3["need_a_pct"].to_numpy(dtype=float)
+    population = m3["population"].to_numpy(dtype=int)
+    lih = m3["low_income_households"].to_numpy(dtype=int)
+    eld = m3["elderly_population"].to_numpy(dtype=int)
+    lph = m3["lone_parent_households"].to_numpy(dtype=int)
+    pin = m3["is_structural_pin"].to_numpy(dtype=int)
+    lon = m3["zone_lon"].to_numpy(dtype=float)
+    lat = m3["zone_lat"].to_numpy(dtype=float)
+    names = m3["zone_name"].astype(str).to_numpy()
+    districts = m3["district"].astype(str).to_numpy()
+    regions = m3["macro_region"].astype(str).to_numpy()
+    ids = zone_ids.to_numpy()
+    zones: list[dict[str, Any]] = []
+    for i in range(len(m3)):
+        zone: dict[str, Any] = {
+            "id": str(ids[i]),
+            "name": str(names[i]),
+            "district": str(districts[i]),
+            "region": str(regions[i]),
+            "lon": round(float(lon[i]), 6),
+            "lat": round(float(lat[i]), 6),
+            "need": round(float(need[i]), 6),
+            "pop": int(population[i]),
+            "lih": int(lih[i]),
+            "eld": int(eld[i]),
+            "lph": int(lph[i]),
+            "pin": bool(int(pin[i])),
+            "color": colors[i],
         }
-        for row in stars.itertuples(index=False)
-    ]
+        for key, _label in HTML_MODELS:
+            zone[key] = assignments[key][i]
+        zones.append(zone)
+    halls = {key: _hall_blobs(stars[key]) for key, _label in HTML_MODELS}
+    for key, rows in halls.items():
+        if len(rows) != config.P_HEADLINE:
+            raise RuntimeError(f"{key} roster has {len(rows)} halls, expected {config.P_HEADLINE}")
+    if len(zones) != config.N_ZONES:
+        raise RuntimeError(f"HTML payload has {len(zones)} zones, expected {config.N_ZONES}")
     return {
         "needMax": need_max,
-        "metrics": {name: _banner(frames[name]) for name in MODEL_ORDER},
+        "goldLoadPct": round(_cap_pct() - CAP_TOLERANCE_PCT, 4),
+        "effectiveFloorKm": float(config.EFFECTIVE_L_FLOOR_KM),
+        "models": [{"key": key, "name": label} for key, label in HTML_MODELS],
         "zones": zones,
         "halls": halls,
     }
@@ -1623,156 +1771,562 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Hong Kong pop-up pantries — M3 headline</title>
+<title>Hong Kong pop-up pantries — headline portfolio</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 <style>
-  html, body, #map { height: 100%; margin: 0; }
+  html, body, #map { height: 100%; margin: 0; background: #0d1117; }
   .panel {
-    position: absolute; z-index: 500; top: 12px; left: 12px; max-width: 340px;
-    background: rgba(13, 17, 23, 0.9); color: #e6edf3;
-    padding: 12px 14px; border-radius: 10px;
-    font: 13px/1.45 system-ui, sans-serif;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    position: absolute; z-index: 900; top: 12px; left: 12px; box-sizing: border-box;
+    max-height: calc(100vh - 32px); overflow-y: auto; width: 370px;
+    background: rgba(13, 17, 23, 0.9); color: #e6edf3; color-scheme: dark;
+    padding: 12px 14px 16px; border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(12px);
   }
-  .panel h1 { font-size: 15px; margin: 0 0 4px; }
-  .panel p { margin: 0 0 8px; color: #c9d1d9; }
-  .metrics div { margin: 0 0 6px; }
-  .metrics strong { display: block; color: #f8fafc; }
-  .note { font-size: 12px; color: #9fb0c3; }
-  .hall-star { background: transparent; border: 0; text-shadow: 0 0 4px #000; }
+  .panel h1 { font-size: 16px; line-height: 1.25; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  .panel h2 { font-size: 13px; margin: 10px 0 4px; font-weight: 650; }
+  .panel p { margin: 8px 0; color: #c9d1d9; }
+  .kicker { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: #93c5fd; margin-bottom: 2px; }
+  .bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .note { font-size: 12px; color: #9fb0c3; margin: 6px 0; }
+  button, select {
+    font: inherit; color: inherit; background: #1c2430;
+    border: 1px solid #334155; border-radius: 8px;
+  }
+  button { cursor: pointer; padding: 6px 8px; }
+  button.on { background: #164e63; border-color: #22d3ee; color: #ecfeff; }
+  #panel-toggle { flex: 0 0 auto; padding: 4px 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .row button { flex: 1 1 100%; text-align: left; }
+  #mode-switch button { flex: 1 1 0; text-align: center; }
+  select { width: 100%; padding: 6px 8px; margin: 2px 0 6px; }
+  label.field { display: block; font-size: 11px; color: #9fb0c3; margin-top: 4px; }
+  .toggle { display: flex; gap: 8px; align-items: flex-start; margin: 8px 0; }
+  .kpi-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid rgba(255,255,255,0.07); font-variant-numeric: tabular-nums; }
+  .kpi-row span { color: #9fb0c3; }
+  .kpi-row b { font-weight: 620; color: #f8fafc; text-align: right; }
+  table.score { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table.score th, table.score td { padding: 3px 2px; border-top: 1px solid rgba(255,255,255,0.07); text-align: right; vertical-align: top; }
+  table.score th:first-child, table.score td:first-child { text-align: left; color: #9fb0c3; font-weight: 500; width: 42%; }
+  table.score th { color: #f8fafc; font-weight: 620; }
+  .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 4px; }
+  .hall-star { background: none; border: 0; }
+  .hall-star .glyph { display: block; text-align: center; line-height: 1; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+  .hall-star .sid {
+    display: block; margin: 1px auto 0; width: max-content;
+    font: 700 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: #082f49; background: #fff; border-radius: 3px; padding: 0 3px;
+  }
+  [hidden] { display: none !important; }
   .leaflet-control-layers { font: 13px/1.35 system-ui, sans-serif; }
 </style>
 </head>
 <body>
 <div id="map"></div>
-<aside class="panel">
-  <h1>Hong Kong pop-up pantries</h1>
-  <p>p = 25 · Need_A · τ = 1.6 · D_max = 7.798 km. Straight lines are Euclidean HK1980 assignments in WGS84, not roads. M1-Geo and M3 keep Hong Kong Island and the Islands on their own shores.</p>
-  <p class="note">The dark and light switcher entries use Esri canvases. Carto's public Dark Matter and Positron tiles now return an API-key watermark.</p>
-  <div class="metrics" id="metrics"></div>
+<aside class="panel" id="panel">
+  <div class="bar">
+    <div>
+      <div class="kicker">Headline portfolio</div>
+      <h1>Hong Kong pop-up pantries</h1>
+    </div>
+    <button type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel-body">Hide</button>
+  </div>
+  <div id="panel-body">
+    <p>p = 25 · Need_A · τ = 1.6 · D_max = 7.798 km on M3. Straight lines are Euclidean HK1980 assignments drawn in WGS84, not roads. Hong Kong Island and the Islands stay on their own shores except in M0 and M1-Raw.</p>
+    <div class="row" id="mode-switch">
+      <button type="button" data-mode="single" class="on">Single-Model Inspector</button>
+      <button type="button" data-mode="diff">Head-to-head</button>
+    </div>
+    <section id="single-controls">
+      <label class="field" for="model-select">Model</label>
+      <select id="model-select"></select>
+      <div id="kpi-single"></div>
+    </section>
+    <section id="diff-controls" hidden>
+      <h2>Head-to-head (Model A vs Model B)</h2>
+      <div class="row">
+        <button type="button" data-preset-a="M3" data-preset-b="M3-Quota">[M3 Headline vs M3-Quota (+13m)]</button>
+        <button type="button" data-preset-a="M3" data-preset-b="M1-Geo">[M3 Headline vs M1-Geo (+50m)]</button>
+        <button type="button" data-preset-a="M3" data-preset-b="M0">[M3 Headline vs M0 Greedy]</button>
+      </div>
+      <label class="field" for="model-a">Model A</label>
+      <select id="model-a"></select>
+      <label class="field" for="model-b">Model B</label>
+      <select id="model-b"></select>
+      <label class="toggle" for="reassign-only"><input id="reassign-only" type="checkbox" checked> Highlight Reassigned Zones Only</label>
+      <p class="note"><span class="swatch" style="background:#10b981"></span>Emerald: Model A is shorter (negative delta km). <span class="swatch" style="background:#fb7185"></span>Coral: Model A is longer (positive delta km). Cyan solid lines are A; amber dashed lines are B.</p>
+      <div id="kpi-diff"></div>
+    </section>
+    <h2>Q&amp;A bookmarks</h2>
+    <div class="row">
+      <button type="button" id="bm-full">[Full HK]</button>
+      <button type="button" id="bm-swap">[Tsuen Wan / Shek Lei Swap (S058 vs S097)]</button>
+      <button type="button" id="bm-kowloon">[Kowloon Capped Hubs (S033 Lai Kok 6.39%)]</button>
+      <button type="button" id="bm-t09">[T09 Lamma -> S047 Pin (24.73 km)]</button>
+    </div>
+    <p class="note">Gold star: at_cap when load is at least 6.35% of Need_A (the 6.4% cap less 0.05 points). A hall under that line stays light. In head-to-head, shared halls are white stars without id labels.</p>
+    <p class="note">Avg km is the Need_A-weighted mean. Effective L is the longest assigned kilometre among zones that are not structural pins. &lt;=1.5 km % and &lt;=2.0 km % are need-weighted coverage percents.</p>
+  </div>
 </aside>
 <script id="pack" type="application/json">__PAYLOAD__</script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 (function () {
   const DATA = JSON.parse(document.getElementById("pack").textContent);
-  const map = L.map("map", {zoomControl: true, preferCanvas: true});
-  const canvas = L.canvas({padding: 0.5});
+  const map = L.map("map", { zoomControl: false, preferCanvas: true });
+  L.control.zoom({ position: "bottomright" }).addTo(map);
+  map.createPane("zonePane");
+  map.getPane("zonePane").style.zIndex = "410";
+  map.createPane("linePane");
+  map.getPane("linePane").style.zIndex = "450";
+  const zoneCanvas = L.canvas({ pane: "zonePane", padding: 0.5 });
+  const lineCanvas = L.canvas({ pane: "linePane", padding: 0.5 });
   const dark = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
     attribution: "Tiles &copy; Esri", maxZoom: 16
   });
-  const positron = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
+  const light = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {
     attribution: "Tiles &copy; Esri", maxZoom: 16
   });
   const imagery = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
     attribution: "Tiles &copy; Esri", maxZoom: 19
   });
   dark.addTo(map);
+  const layers = {
+    zones: L.layerGroup().addTo(map),
+    lines: L.layerGroup().addTo(map),
+    halls: L.layerGroup().addTo(map)
+  };
+  const needMax = Math.max(Number(DATA.needMax) || 0, 1e-6);
+  const metricCache = {};
+  let mode = "single";
 
   function esc(value) {
-    return String(value).replace(/[&<>"']/g, function (ch) {
-      return {"&": "&amp;", "<": "&lt;", ">": "&gt;", "\\"": "&quot;", "'": "&#39;"}[ch];
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+  function yn(flag) {
+    return flag ? "yes" : "no";
+  }
+  function modelName(key) {
+    for (let i = 0; i < DATA.models.length; i++) {
+      if (DATA.models[i].key === key) return DATA.models[i].name;
+    }
+    return key;
+  }
+  function formatDelta(km) {
+    if (!Number.isFinite(km)) return "n/a";
+    const metres = Math.round(km * 1000);
+    if (metres === 0) return "0.000 km / 0 m";
+    const sign = metres < 0 ? "-" : "+";
+    return sign + (Math.abs(metres) / 1000).toFixed(3) + " km / " + sign + String(Math.abs(metres)) + " m";
+  }
+  function modelMetrics(key) {
+    if (metricCache[key]) return metricCache[key];
+    let weight = 0;
+    let weightedKm = 0;
+    let within15 = 0;
+    let within20 = 0;
+    let crossings = 0;
+    let effective = null;
+    DATA.zones.forEach(function (zone) {
+      const item = zone[key];
+      const need = Number(zone.need);
+      const km = Number(item.km);
+      weight += need;
+      weightedKm += need * km;
+      if (item.within_1_5km) within15 += need;
+      if (item.within_2_0km) within20 += need;
+      if (item.cross_water) crossings += 1;
+      if (!item.structural_pin && Number.isFinite(km)) {
+        effective = effective === null ? km : Math.max(effective, km);
+      }
     });
+    let peak = 0;
+    const districts = Object.create(null);
+    DATA.halls[key].forEach(function (hall) {
+      peak = Math.max(peak, Number(hall.load_pct));
+      districts[hall.district] = true;
+    });
+    const row = {
+      avg: weight > 0 ? weightedKm / weight : NaN,
+      effectiveL: effective === null ? Number(DATA.effectiveFloorKm) : effective,
+      cov15: weight > 0 ? (within15 / weight) * 100 : NaN,
+      cov20: weight > 0 ? (within20 / weight) * 100 : NaN,
+      peak: peak,
+      districts: Object.keys(districts).length,
+      cross: crossings
+    };
+    metricCache[key] = row;
+    return row;
   }
-  function line(label, item) {
-    const flag = item.cross ? " · cross-water" : "";
-    return label + " → " + esc(item.name) + " (" + Number(item.km).toFixed(2) + " km)" + flag;
+  function metricPairs(row) {
+    const geo = modelMetrics("M1-Geo").avg;
+    return [
+      ["Avg km", row.avg.toFixed(3) + " km"],
+      ["Effective L", row.effectiveL.toFixed(3) + " km"],
+      ["<=1.5 km % need-weighted", row.cov15.toFixed(1) + "%"],
+      ["<=2.0 km % need-weighted", row.cov20.toFixed(1) + "%"],
+      ["Peak Load %", row.peak.toFixed(2) + "%"],
+      ["PoF vs M1-Geo", formatDelta(row.avg - geo)],
+      ["Districts w/ Open Hall", String(row.districts)],
+      ["Cross-Water Count", String(row.cross)]
+    ];
   }
-  function zonePopup(zone) {
+  function kpiRow(label, value) {
+    return '<div class="kpi-row"><span>' + esc(label) + "</span><b>" + esc(value) + "</b></div>";
+  }
+  function singleCard(key) {
+    return "<h2>" + esc(modelName(key)) + "</h2>" + metricPairs(modelMetrics(key)).map(function (pair) {
+      return kpiRow(pair[0], pair[1]);
+    }).join("");
+  }
+  function diffCard(a, b) {
+    const left = modelMetrics(a);
+    const right = modelMetrics(b);
+    const leftPairs = metricPairs(left);
+    const rightPairs = metricPairs(right);
+    const openB = Object.create(null);
+    let shared = 0;
+    let moved = 0;
+    DATA.halls[b].forEach(function (hall) { openB[hall.id] = true; });
+    DATA.halls[a].forEach(function (hall) { if (openB[hall.id]) shared += 1; });
+    DATA.zones.forEach(function (zone) {
+      if (zone[a].site_id !== zone[b].site_id) moved += 1;
+    });
+    const head = "<tr><th>Metric</th><th>" + esc(modelName(a)) + "</th><th>" + esc(modelName(b)) + "</th></tr>";
+    const body = leftPairs.map(function (pair, index) {
+      return "<tr><td>" + esc(pair[0]) + "</td><td>" + esc(pair[1]) + "</td><td>" + esc(rightPairs[index][1]) + "</td></tr>";
+    }).join("");
+    return "<h2>" + esc(modelName(a)) + " vs " + esc(modelName(b)) + '</h2><table class="score">' + head + body + "</table>" +
+      kpiRow("Delta Avg km", formatDelta(left.avg - right.avg)) +
+      kpiRow("Shared halls", shared + " / " + DATA.halls[a].length) +
+      kpiRow("Reassigned zones", String(moved));
+  }
+  function singleZonePopup(zone, key) {
+    const item = zone[key];
     return [
       "<strong>" + esc(zone.name) + "</strong>",
-      esc(zone.district) + " · " + esc(zone.region),
-      "Need_A " + Number(zone.need).toFixed(3) + "% · pop " + Number(zone.pop).toLocaleString(),
-      line("M3", zone.m3),
-      line("M1-Geo", zone.m1),
-      line("M0", zone.m0)
+      esc(zone.id) + " · " + esc(zone.district) + " · " + esc(zone.region),
+      "Need_A " + Number(zone.need).toFixed(3) + "% · population " + Number(zone.pop).toLocaleString(),
+      "Low-income households " + Number(zone.lih).toLocaleString(),
+      "Elderly population " + Number(zone.eld).toLocaleString(),
+      "Lone-parent households " + Number(zone.lph).toLocaleString(),
+      "Structural pin " + yn(item.structural_pin),
+      "Hall " + esc(item.site_name) + " (" + esc(item.site_id) + ") · " + esc(item.site_district),
+      Number(item.km).toFixed(2) + " km",
+      "Cross-water " + yn(item.cross_water),
+      "Within 1.5 km " + yn(item.within_1_5km),
+      "Within 2.0 km " + yn(item.within_2_0km)
     ].join("<br>");
   }
-
-  const zones = L.layerGroup();
-  const m3line = L.layerGroup();
-  const m0line = L.layerGroup();
-  const m1line = L.layerGroup();
-  const halls = L.layerGroup();
-  const bounds = [];
-  const needMax = Math.max(DATA.needMax, 1e-6);
-
-  function addLine(group, zone, item, color) {
-    const style = {
-      renderer: canvas,
-      color: item.cross ? "#fb923c" : color,
-      weight: item.cross ? 1.5 : 1.05,
-      opacity: 0.55
-    };
-    if (item.cross) style.dashArray = "4 4";
-    L.polyline([[zone.lat, zone.lon], [item.lat, item.lon]], style).addTo(group);
+  function diffZonePopup(zone, a, b) {
+    const left = zone[a];
+    const right = zone[b];
+    return [
+      "<strong>" + esc(zone.name) + "</strong>",
+      esc(zone.id) + " · " + esc(zone.district) + " · " + esc(zone.region),
+      "Need_A " + Number(zone.need).toFixed(3) + "% · population " + Number(zone.pop).toLocaleString(),
+      "Low-income households " + Number(zone.lih).toLocaleString(),
+      "Elderly " + Number(zone.eld).toLocaleString() + " · lone-parent households " + Number(zone.lph).toLocaleString(),
+      "Delta km (A − B) " + formatDelta(Number(left.km) - Number(right.km)),
+      esc(modelName(a)) + ": " + esc(left.site_name) + " (" + esc(left.site_id) + "), " + Number(left.km).toFixed(2) + " km",
+      esc(modelName(b)) + ": " + esc(right.site_name) + " (" + esc(right.site_id) + "), " + Number(right.km).toFixed(2) + " km"
+    ].join("<br>");
   }
-
-  DATA.zones.forEach(function (zone) {
-    bounds.push([zone.lat, zone.lon]);
-    L.circleMarker([zone.lat, zone.lon], {
-      renderer: canvas,
-      radius: 3.2 + 5.8 * (zone.need / needMax),
-      color: "#ffffff",
-      weight: 0.4,
-      fillColor: zone.color,
-      fillOpacity: 0.9
-    }).bindPopup(zonePopup(zone)).addTo(zones);
-    addLine(m3line, zone, zone.m3, "#67e8f9");
-    addLine(m1line, zone, zone.m1, "#fdba74");
-    addLine(m0line, zone, zone.m0, "#93c5fd");
-  });
-
-  let maxLoad = 1;
-  DATA.halls.forEach(function (hall) { maxLoad = Math.max(maxLoad, hall.load); });
-  DATA.halls.forEach(function (hall) {
-    const size = 14 + 10 * (hall.load / maxLoad);
+  function hallPopup(hall) {
+    return "<strong>" + esc(hall.name) + "</strong><br>" +
+      esc(hall.id) + " · " + esc(hall.district) + " · " + esc(hall.region) + "<br>" +
+      "Load " + Number(hall.load_pct).toFixed(2) + "% · " + hall.zones_count + " zones<br>" +
+      "At cap " + yn(hall.at_cap);
+  }
+  function sideLine(label, hall) {
+    if (!hall) return esc(label) + ": not open";
+    return esc(label) + ": " + esc(hall.name) + " (" + esc(hall.id) + ")<br>" +
+      esc(hall.district) + " · " + esc(hall.region) + "<br>" +
+      "Load " + Number(hall.load_pct).toFixed(2) + "% · " + hall.zones_count + " zones · At cap " + yn(hall.at_cap);
+  }
+  function paintZone(marker, fill, opacity, radius) {
+    marker.setStyle({
+      radius: radius,
+      color: opacity < 0.4 ? "#64748b" : "#ffffff",
+      weight: opacity < 0.4 ? 0.25 : 0.45,
+      fillColor: fill,
+      fillOpacity: opacity
+    });
+  }
+  function needRadius(zone) {
+    return 3.2 + 5.8 * (Number(zone.need) / needMax);
+  }
+  function addLine(zone, item, color, dash, weight) {
+    const style = {
+      renderer: lineCanvas,
+      pane: "linePane",
+      color: color,
+      weight: weight,
+      opacity: 0.75,
+      interactive: false
+    };
+    if (dash) style.dashArray = dash;
+    L.polyline([[zone.lat, zone.lon], [item.lat, item.lon]], style).addTo(layers.lines);
+  }
+  function addStar(hall, color, labeled, maxLoad, html) {
+    const size = 14 + 10 * (Number(hall.load_pct) / maxLoad);
+    const label = labeled ? '<span class="sid">' + esc(hall.id) + "</span>" : "";
+    const width = Math.ceil(size + 32);
     const icon = L.divIcon({
       className: "hall-star",
-      html: '<span style="font-size:' + size.toFixed(0) + 'px;color:' + (hall.cap ? "#ffd56a" : "#f8fafc") + '">★</span>',
-      iconSize: [size + 4, size + 4],
-      iconAnchor: [(size + 4) / 2, (size + 4) / 2]
+      html: '<span class="glyph" style="font-size:' + size.toFixed(0) + "px;color:" + color + '">★</span>' + label,
+      iconSize: [width, Math.ceil(size + (labeled ? 18 : 4))],
+      iconAnchor: [width / 2, size / 2]
     });
-    L.marker([hall.lat, hall.lon], {icon: icon}).bindPopup(
-      "<strong>" + esc(hall.name) + "</strong><br>" +
-      esc(hall.id) + " · " + esc(hall.district) + " · " + esc(hall.region) + "<br>" +
-      "Load " + Number(hall.load).toFixed(2) + "% · " + hall.zones + " zones" +
-      (hall.cap ? "<br>At the 6.4% cap" : "")
-    ).addTo(halls);
+    L.marker([hall.lat, hall.lon], { icon: icon, zIndexOffset: labeled ? 700 : 200 })
+      .bindPopup(html)
+      .addTo(layers.halls);
+  }
+  function peakOf(halls) {
+    let maxLoad = 1;
+    halls.forEach(function (hall) { maxLoad = Math.max(maxLoad, Number(hall.load_pct)); });
+    return maxLoad;
+  }
+  function deltaFill(zone, a, b) {
+    const delta = Number(zone[a].km) - Number(zone[b].km);
+    if (delta < -1e-6) return "#10b981";
+    if (delta > 1e-6) return "#fb7185";
+    return "#e2e8f0";
+  }
+  function renderSingle() {
+    const key = document.getElementById("model-select").value || "M3";
+    const halls = DATA.halls[key];
+    const maxLoad = peakOf(halls);
+    DATA.zones.forEach(function (zone, index) {
+      const item = zone[key];
+      paintZone(zoneMarkers[index], zone.color, 0.9, needRadius(zone));
+      zoneMarkers[index].setPopupContent(singleZonePopup(zone, key));
+      if (item.cross_water) addLine(zone, item, "#fb923c", "4 4", 1.6);
+      else addLine(zone, item, "#67e8f9", null, 1.15);
+    });
+    halls.forEach(function (hall) {
+      addStar(hall, hall.at_cap ? "#ffd56a" : "#f8fafc", false, maxLoad, hallPopup(hall));
+    });
+    document.getElementById("kpi-single").innerHTML = singleCard(key);
+  }
+  function renderDiff() {
+    const a = document.getElementById("model-a").value || "M3";
+    const b = document.getElementById("model-b").value || "M3-Quota";
+    const onlyChanged = document.getElementById("reassign-only").checked;
+    const mapA = Object.create(null);
+    const mapB = Object.create(null);
+    DATA.halls[a].forEach(function (hall) { mapA[hall.id] = hall; });
+    DATA.halls[b].forEach(function (hall) { mapB[hall.id] = hall; });
+    const ids = Object.keys(mapA);
+    Object.keys(mapB).forEach(function (id) { if (!mapA[id]) ids.push(id); });
+    let maxLoad = 1;
+    ids.forEach(function (id) {
+      maxLoad = Math.max(maxLoad, mapA[id] ? Number(mapA[id].load_pct) : 0, mapB[id] ? Number(mapB[id].load_pct) : 0);
+    });
+    DATA.zones.forEach(function (zone, index) {
+      const changed = zone[a].site_id !== zone[b].site_id;
+      if (!onlyChanged || changed) {
+        const weight = onlyChanged ? 2.15 : 1.15;
+        addLine(zone, zone[a], "#22d3ee", null, weight);
+        addLine(zone, zone[b], "#f59e0b", "5 5", weight);
+      }
+      if (onlyChanged && !changed) paintZone(zoneMarkers[index], "#64748b", 0.16, 3);
+      else if (onlyChanged) paintZone(zoneMarkers[index], deltaFill(zone, a, b), 0.95, needRadius(zone));
+      else paintZone(zoneMarkers[index], zone.color, 0.9, needRadius(zone));
+      zoneMarkers[index].setPopupContent(diffZonePopup(zone, a, b));
+    });
+    ids.forEach(function (id) {
+      const inA = !!mapA[id];
+      const inB = !!mapB[id];
+      const hall = inA ? mapA[id] : mapB[id];
+      let color = "#f8fafc";
+      let labeled = false;
+      if (inA && !inB) { color = "#22d3ee"; labeled = true; }
+      else if (!inA && inB) { color = "#f59e0b"; labeled = true; }
+      addStar(hall, color, labeled, maxLoad, sideLine(modelName(a), mapA[id]) + "<br>" + sideLine(modelName(b), mapB[id]));
+    });
+    document.getElementById("kpi-diff").innerHTML = diffCard(a, b);
+  }
+  function render() {
+    map.closePopup();
+    layers.lines.clearLayers();
+    layers.halls.clearLayers();
+    if (mode === "diff") renderDiff();
+    else renderSingle();
+  }
+  function setMode(next) {
+    mode = next === "diff" ? "diff" : "single";
+    document.getElementById("single-controls").hidden = mode !== "single";
+    document.getElementById("diff-controls").hidden = mode !== "diff";
+    document.querySelectorAll("#mode-switch button").forEach(function (button) {
+      button.classList.toggle("on", button.getAttribute("data-mode") === mode);
+    });
+    render();
+  }
+  function fillSelect(id, value) {
+    const select = document.getElementById(id);
+    select.innerHTML = DATA.models.map(function (model) {
+      return '<option value="' + esc(model.key) + '">' + esc(model.name) + "</option>";
+    }).join("");
+    select.value = value;
+  }
+  function findHall(id) {
+    const keys = Object.keys(DATA.halls);
+    for (let i = 0; i < keys.length; i++) {
+      const rows = DATA.halls[keys[i]];
+      for (let j = 0; j < rows.length; j++) {
+        if (rows[j].id === id) return rows[j];
+      }
+    }
+    return null;
+  }
+  function findZone(id) {
+    for (let i = 0; i < DATA.zones.length; i++) {
+      if (DATA.zones[i].id === id) return DATA.zones[i];
+    }
+    return null;
+  }
+  function flyToPoints(points, maxZoom) {
+    if (!points.length) return;
+    const options = {
+      paddingTopLeft: [410, 36],
+      paddingBottomRight: [48, 48],
+      duration: 0.85
+    };
+    if (maxZoom) options.maxZoom = maxZoom;
+    map.flyToBounds(points, options);
+  }
+  function bookmarkFull() {
+    flyToPoints(DATA.zones.map(function (zone) { return [zone.lat, zone.lon]; }));
+  }
+  function namedSwapHalls() {
+    const left = DATA.halls.M3;
+    const right = DATA.halls["M3-Quota"];
+    const only = [];
+    left.forEach(function (hall) {
+      if (!right.some(function (other) { return other.id === hall.id; })) only.push(hall);
+    });
+    right.forEach(function (hall) {
+      if (!left.some(function (other) { return other.id === hall.id; })) only.push(hall);
+    });
+    return only.filter(function (hall) {
+      const text = (hall.name + " " + hall.district).toLowerCase();
+      return text.indexOf("shek lei") !== -1 || text.indexOf("tsuen wan") !== -1;
+    });
+  }
+  function bookmarkSwap() {
+    const points = [];
+    const shekLei = findHall("S058");
+    const other = findHall("S097");
+    if (shekLei) points.push([shekLei.lat, shekLei.lon]);
+    if (other) points.push([other.lat, other.lon]);
+    if (!shekLei || !other) {
+      namedSwapHalls().forEach(function (hall) { points.push([hall.lat, hall.lon]); });
+    }
+    DATA.zones.forEach(function (zone) {
+      const ids = [zone.M3.site_id, zone["M3-Quota"].site_id];
+      if (ids.indexOf("S058") !== -1 || ids.indexOf("S097") !== -1) points.push([zone.lat, zone.lon]);
+    });
+    flyToPoints(points, 14);
+  }
+  function bookmarkKowloon() {
+    const halls = DATA.halls.M3.filter(function (hall) {
+      return hall.region === "Kowloon" && (hall.id === "S033" || hall.at_cap || Number(hall.load_pct) >= 5.5);
+    });
+    const points = halls.map(function (hall) { return [hall.lat, hall.lon]; });
+    if (!points.length) {
+      const laiKok = findHall("S033");
+      if (laiKok) points.push([laiKok.lat, laiKok.lon]);
+    }
+    flyToPoints(points, 14);
+  }
+  function refreshT09Label() {
+    const zone = findZone("T09");
+    const button = document.getElementById("bm-t09");
+    const base = "[T09 Lamma -> S047 Pin (24.73 km)]";
+    if (!zone || !zone.M3) {
+      button.textContent = base;
+      return;
+    }
+    const km = Number(zone.M3.km);
+    button.textContent = Math.abs(km - 24.73) > 0.01 ? base + " · " + km.toFixed(2) + " km" : base;
+  }
+  function bookmarkT09() {
+    const points = [];
+    const zone = findZone("T09");
+    const hall = findHall("S047");
+    if (zone) points.push([zone.lat, zone.lon]);
+    if (hall) points.push([hall.lat, hall.lon]);
+    flyToPoints(points, 12);
+  }
+
+  const zoneMarkers = DATA.zones.map(function (zone) {
+    return L.circleMarker([zone.lat, zone.lon], {
+      renderer: zoneCanvas,
+      pane: "zonePane",
+      radius: 4,
+      color: "#ffffff",
+      weight: 0.45,
+      fillColor: zone.color,
+      fillOpacity: 0.9
+    }).bindPopup("").addTo(layers.zones);
   });
-
-  zones.addTo(map);
-  m3line.addTo(map);
-  halls.addTo(map);
-  if (bounds.length) map.fitBounds(bounds, {padding: [28, 28]});
-
-  document.getElementById("metrics").innerHTML = ["M0", "M1-Raw", "M1-Geo", "M3", "M3-Quota"].map(function (name) {
-    return "<div><strong>" + esc(name) + "</strong>" + esc(DATA.metrics[name]) + "</div>";
-  }).join("");
-
+  fillSelect("model-select", "M3");
+  fillSelect("model-a", "M3");
+  fillSelect("model-b", "M3-Quota");
+  refreshT09Label();
+  document.querySelectorAll("#mode-switch button").forEach(function (button) {
+    button.addEventListener("click", function () { setMode(button.getAttribute("data-mode")); });
+  });
+  document.getElementById("model-select").addEventListener("change", render);
+  document.getElementById("model-a").addEventListener("change", render);
+  document.getElementById("model-b").addEventListener("change", render);
+  document.getElementById("reassign-only").addEventListener("change", render);
+  document.querySelectorAll("[data-preset-a]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      document.getElementById("model-a").value = button.getAttribute("data-preset-a");
+      document.getElementById("model-b").value = button.getAttribute("data-preset-b");
+      if (mode !== "diff") setMode("diff");
+      else render();
+    });
+  });
+  document.getElementById("panel-toggle").addEventListener("click", function () {
+    const body = document.getElementById("panel-body");
+    const open = this.getAttribute("aria-expanded") === "true";
+    this.setAttribute("aria-expanded", open ? "false" : "true");
+    this.textContent = open ? "Show" : "Hide";
+    body.hidden = open;
+  });
+  document.getElementById("bm-full").addEventListener("click", bookmarkFull);
+  document.getElementById("bm-swap").addEventListener("click", bookmarkSwap);
+  document.getElementById("bm-kowloon").addEventListener("click", bookmarkKowloon);
+  document.getElementById("bm-t09").addEventListener("click", bookmarkT09);
   L.control.layers(
     {
-      "CartoDB DarkMatter": dark,
-      "CartoDB Positron": positron,
-      "Esri World Imagery": imagery
+      "Dark GIS Canvas (Esri)": dark,
+      "Light Gray Map (Esri)": light,
+      "Satellite Imagery (Esri)": imagery
     },
-    {
-      "Need_A zones": zones,
-      "M3 assignments": m3line,
-      "M3 open pantries": halls,
-      "M0 assignments": m0line,
-      "M1-Geo assignments": m1line
-    },
-    {collapsed: false}
+    {},
+    { collapsed: true, position: "topright" }
   ).addTo(map);
-  L.control.scale({imperial: false, metric: true}).addTo(map);
+  L.control.scale({ imperial: false, metric: true, position: "bottomleft" }).addTo(map);
+  map.setView([22.35, 114.15], 11);
+  map.invalidateSize();
+  render();
+  bookmarkFull();
 })();
 </script>
 </body>
 </html>
 """
-
-
 def _write_html(path: Path, payload: dict[str, Any]) -> None:
     _assert_safe_output(path)
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
@@ -1795,7 +2349,7 @@ def _build_pack(prepared: PreparedData) -> tuple[dict[str, pd.DataFrame], dict[s
         name: _solution_frame(prepared, results[name], name, floors, to_wgs)
         for name in MODEL_ORDER
     }
-    stars = {name: _star_frame(prepared, results[name], frames[name], to_wgs) for name in ("M0", "M1-Geo", "M3")}
+    stars = {name: _star_frame(prepared, results[name], frames[name], to_wgs) for name in MODEL_ORDER}
     spider = _spider_frame(frames["M3"])
     _verify_frames(prepared, results, frames, spider, stars["M3"])
     _print_report(frames)
@@ -1871,7 +2425,7 @@ def _write_outputs(
     _write_table(stacked, all_csv)
     _write_table(_rounded(spider, SPIDER_COLUMNS), spider_csv)
     _write_table(_rounded(stars["M3"], OPEN_COLUMNS), open_csv)
-    _write_html(html_path, _html_payload(frames, stars["M3"], need_max))
+    _write_html(html_path, _html_payload(frames, stars, need_max))
     paths.extend([m3_csv, all_csv, spider_csv, open_csv, html_path])
     _assert_small(paths)
     return paths
